@@ -52,6 +52,9 @@ playwright-report/
 *.swp
 *.swo
 
+# ===== 向量数据库(可重建) =====
+.chromadb/
+
 # ===== 操作系统 =====
 .DS_Store
 Thumbs.db

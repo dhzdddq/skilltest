@@ -14,6 +14,26 @@ from dotenv import load_dotenv
 # 加载环境变量
 load_dotenv()
 
+
+# ============ 日志捕获(让通过用例的 print 也进 HTML 报告)============
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_makereport(item, call):
+    """捕获所有用例的 stdout,包括通过的用例。
+
+    pytest-html 4.x 默认只展示失败用例的日志,
+    此 hook 把通过用例的 print 输出也写入 report.longrepr,
+    使报告里能看到完整日志。
+    """
+    outcome = yield
+    report = outcome.get_result()
+    if report.when == "call" and report.passed:
+        captured = ""
+        for section_name, section_data in getattr(report, "sections", []):
+            if "stdout" in section_name.lower():
+                captured += section_data
+        if captured.strip():
+            report.longrepr = captured.strip()
+
 # ============ 被测目标配置 ============
 TARGET_WEBSITE = os.getenv("TARGET_WEBSITE", "https://practicesoftwaretesting.com")
 TARGET_API = os.getenv("TARGET_API", "https://api.practicesoftwaretesting.com")

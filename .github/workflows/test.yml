@@ -1,0 +1,154 @@
+# CI/CD 流水线 —— GitHub Actions 自动化测试
+#
+# 面试讲点:
+# 1. CI/CD 是测试左移的核心实践,每次提交自动验证质量
+# 2. 分层执行:单元测试快→接口测试中→UI测试慢,失败快速反馈
+# 3. 覆盖率门禁:低于阈值阻断流水线
+
+name: CI 测试流水线
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  # ============ 第一层:单元测试(最快,30秒内) ============
+  unit-test:
+    name: 单元测试
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 安装依赖
+        run: |
+          pip install -r requirements.txt
+          pip install pytest-cov
+
+      - name: 运行单元测试 + 覆盖率
+        run: |
+          pytest tests/unit/ -v \
+            --cov=target_app \
+            --cov-report=xml \
+            --cov-report=term-missing \
+            --cov-branch \
+            --override-ini="addopts=-v --tb=short"
+
+      - name: 覆盖率门禁(不低于 80%)
+        run: |
+          COVERAGE=$(python -c "import xml.etree.ElementTree as ET; print(ET.parse('coverage.xml').getroot().attrib['line-rate'])")
+          echo "覆盖率: ${COVERAGE}"
+          if (( $(echo "$COVERAGE < 0.80" | bc -l) )); then
+            echo "❌ 覆盖率低于 80%,流水线失败"
+            exit 1
+          fi
+
+      - name: 上传覆盖率报告
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coverage-report
+          path: coverage.xml
+
+  # ============ 第二层:接口测试(中速,2分钟) ============
+  api-test:
+    name: 接口测试
+    runs-on: ubuntu-latest
+    needs: unit-test
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 安装依赖
+        run: |
+          pip install -r requirements.txt
+          pip install pytest-html
+
+      - name: 运行接口测试
+        run: |
+          pytest tests/api/ -v \
+            --html=reports/api-test-report.html \
+            --self-contained-html \
+            --override-ini="addopts=-v --tb=short"
+
+      - name: 上传测试报告
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: api-test-report
+          path: reports/api-test-report.html
+
+  # ============ 第三层:AI 功能测试(需 API Key) ============
+  ai-test:
+    name: AI 功能测试
+    runs-on: ubuntu-latest
+    needs: unit-test
+    if: ${{ secrets.DASHSCOPE_API_KEY != '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 安装依赖
+        run: |
+          pip install -r requirements.txt
+
+      - name: 启动 AI 服务
+        env:
+          DASHSCOPE_API_KEY: ${{ secrets.DASHSCOPE_API_KEY }}
+        run: |
+          uvicorn target_app.app:app --host 127.0.0.1 --port 8000 &
+          sleep 5
+
+      - name: 运行 AI 功能测试
+        env:
+          DASHSCOPE_API_KEY: ${{ secrets.DASHSCOPE_API_KEY }}
+        run: |
+          pytest tests/ai_eval/test_functionality.py -v \
+            --override-ini="addopts=-v --tb=short -m ai"
+
+  # ============ 第四层:UI 自动化(最慢,3分钟) ============
+  ui-test:
+    name: UI 自动化测试
+    runs-on: ubuntu-latest
+    needs: api-test
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 安装依赖
+        run: |
+          pip install -r requirements.txt
+          playwright install chromium --with-deps
+
+      - name: 运行 UI 测试
+        run: |
+          pytest tests/ui/test_ui_basics.py -v \
+            --browser chromium \
+            --html=reports/ui-test-report.html \
+            --self-contained-html \
+            --override-ini="addopts=-v --tb=short -m ui"
+
+      - name: 上传测试报告
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ui-test-report
+          path: reports/ui-test-report.html

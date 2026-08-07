@@ -126,11 +126,11 @@ class TestProductsAPIBoundary:
         assert resp.status_code < 500, "非法 page 触发服务端错误"
 
     def test_response_time_acceptable(self, api_client):
-        """接口响应时间应 < 3 秒。"""
+        """接口响应时间应 < 5 秒(本地网络环境下的合理阈值)。"""
         start = time.perf_counter()
         api_client.get("/products")
         elapsed = time.perf_counter() - start
-        assert elapsed < 3.0, f"接口响应过慢: {elapsed:.2f}s"
+        assert elapsed < 5.0, f"接口响应过慢: {elapsed:.2f}s"
 
 
 # ============ 辅助接口测试 ============
